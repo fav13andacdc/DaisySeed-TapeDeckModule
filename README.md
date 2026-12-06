@@ -19,6 +19,7 @@ This is a custom firmware build for the PedalPCB Terrarium (Daisy Seed), origina
 
 ### The Controls
 <img src="tapedeckcontrols.png" alt="Tape Deck Controls" width="500">
+
 #### Shared Controls (Active in Both Modes)
 * **Saturation - Pot 1 (Tape Deck Mode) / Saved State (Tape Delay Mode):** Controls the drive into the tape machine. Lower settings provide clean preamp warmth; higher settings compress and saturate the virtual magnetic tape.
 * **Tone - Pot 2 (Tape Deck Mode) / Saved State (Tape Delay Mode):** Active high-shelf EQ centered at 1.2 kHz. Cuts treble below noon (down to -12 dB), sits flat at noon (0 dB), and actively boosts upper-mids and highs clockwise (up to +14 dB).
