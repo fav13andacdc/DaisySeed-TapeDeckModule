@@ -3,6 +3,7 @@
 #include "loaded_effects.h"
 #include "Effect-Modules/tape_deck_module.h"
 #include <string.h>
+#include <cstring>
 
 #include "UI/guitar_pedal_ui.h"
 #include "Util/audio_utilities.h"
@@ -77,7 +78,8 @@ uint32_t lastTimeStampUS;
 float secondsSinceStartup = 0.0f;
 
 bool needToSaveSettingsForActiveEffect = false;
-uint32_t last_save_time; // Time we last set it
+uint32_t last_save_time = 0; // Time we last set it
+uint32_t saveLedConfirmStartMs = 0;
 
 // Used to debounce quick switching to/from the tuner
 bool ignoreBypassSwitchUntilNextActuation = false;
@@ -195,18 +197,17 @@ static void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer
     // Store the previous value of the effect bypass so that we can determine if
     // we need to perform a toggle at the end of processing the switches
     bool oldEffectOn = effectOn;
+    bool isTapeDeckActive = (activeEffect != nullptr && std::strcmp(activeEffect->GetName(), "Tape Deck") == 0);
+    TapeDeckModule *tapeDeck = isTapeDeckActive ? static_cast<TapeDeckModule *>(activeEffect) : nullptr;
+    bool suppressQspiSave = (tapeDeck != nullptr && tapeDeck->IsDelayMode());
 
     // Process potential footswitch actions before the main switch processing loop
     if (has_alternate_footswitch) {
-        // Handle the scenario where have 2 footswitches
-
-        // If both footswitches are down, save the parameters for this effect to
-        // persistant storage If there is only one footswitch, it will do
-        // parameter saving here when held instead of tuner quick switching later
-        if (hardware.switches[hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Bypass)].TimeHeldMs() > 2000 &&
-            hardware.switches[hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Alternate)].TimeHeldMs() >
-                2000 &&
-            !guitarPedalUI.IsShowingSavingSettingsScreen() && !ignoreBypassSwitchUntilNextActuation) {
+        // Only allow dual-footswitch QSPI save when NOT in Tape Delay Mode (TS3 up)
+    if (!suppressQspiSave &&
+            hardware.switches[hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Bypass)].TimeHeldMs() > 2000 &&
+            hardware.switches[hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Alternate)].TimeHeldMs() > 2000 &&
+            saveLedConfirmStartMs == 0 && !ignoreBypassSwitchUntilNextActuation) {
 
             needToSaveSettingsForActiveEffect = true;
             ignoreBypassSwitchUntilNextActuation = true;
@@ -214,132 +215,116 @@ static void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer
 
         // If bypass is held for 2 seconds and alternate footswitch is not
         // pressed (not trying to save) then perform an action
-        if (hardware.switches[hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Bypass)].TimeHeldMs() > 2000 &&
+        if (!isTapeDeckActive &&
+            hardware.switches[hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Bypass)].TimeHeldMs() > 2000 &&
             !hardware.switches[hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Alternate)].Pressed() &&
             !ignoreBypassSwitchUntilNextActuation) {
 
-            // If we have a screen and there is a tuner module, we quick switch
-            // to it, otherwise we just cycle through the effects.
-            // The actual switch is deferred to the main loop (it isn't safe
-            // from this interrupt); SetActiveEffect syncs the new effect's
-            // enabled state with effectOn when the switch is applied.
             if (hardware.SupportsDisplay() && tunerModuleIndex >= 0) {
-                // Start the quick switch to the tuner
                 if (activeEffectID == tunerModuleIndex) {
-                    // Set back the active effect before the quick switch
                     pendingEffectIDFromAudioCallback = prevActiveEffectID;
-
-                    // Restore the effect state from when we quick switched, this is an
-                    // inverse because the act of holding the switch caused the state to
-                    // chnage due to the rising edge being detected
                     effectOn = !effectActiveBeforeQuickSwitch;
                 } else {
-                    // Store if effect is on or not when quick switching
                     effectActiveBeforeQuickSwitch = effectOn;
-
-                    // Switch to tuner and force it to be enabled
                     pendingEffectIDFromAudioCallback = tunerModuleIndex;
                     effectOn = true;
                 }
                 ignoreBypassSwitchUntilNextActuation = true;
             } else {
-                // Cycle to the next effect
                 int newActiveEffectId = activeEffectID + 1;
-
-                // Skip over the tuner if there is no screen
                 if (newActiveEffectId == tunerModuleIndex) {
                     newActiveEffectId++;
                 }
-
                 if (newActiveEffectId > availableEffectsCount - 1) {
                     newActiveEffectId = 0;
                 }
-
                 pendingEffectIDFromAudioCallback = newActiveEffectId;
-
                 effectOn = false;
-
                 ignoreBypassSwitchUntilNextActuation = true;
             }
         }
 
-        // Disable quick switching until the footswitch is released to prevent infinite switching
-        // also prevents saving from toggling quick switch.
         if (ignoreBypassSwitchUntilNextActuation &&
             !hardware.switches[hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Bypass)].Pressed()) {
             ignoreBypassSwitchUntilNextActuation = false;
         }
     } else {
-        // Handle the scenario where we only have 1 footswitch
         if (hardware.switches[hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Bypass)].TimeHeldMs() > 2000 &&
             !guitarPedalUI.IsShowingSavingSettingsScreen()) {
             needToSaveSettingsForActiveEffect = true;
         }
     }
 
-    // Process the switches
-    for (int i = 0; i < hardware.GetSwitchCount(); i++) {
-        bool switchPressed = hardware.switches[i].RisingEdge();
+    // Custom dual-footswitch handling for TapeDeckModule (supports Tap Tempo, Hold Infinite, Hold Bypass)
+    if (tapeDeck != nullptr) {
+        int fs2Idx = hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Bypass);
+        int fs1Idx = hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Alternate);
 
-        // If this is the bypass switch, check for a bypass transition already
-        // in progress (isCrossFading), and toggle the effect if the switch is
-        // pressed
-        if (!ignoreBypassSwitchUntilNextActuation && !isCrossFading &&
-            i == hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Bypass) && switchPressed) {
-            effectOn = !effectOn;
-        }
+        tapeDeck->ProcessDualFootswitches(
+            hardware.switches[fs1Idx].Pressed(),
+            hardware.switches[fs1Idx].RisingEdge(),
+            hardware.switches[fs1Idx].FallingEdge(),
+            hardware.switches[fs1Idx].TimeHeldMs(),
+            hardware.switches[fs2Idx].Pressed(),
+            hardware.switches[fs2Idx].RisingEdge(),
+            hardware.switches[fs2Idx].FallingEdge(),
+            hardware.switches[fs2Idx].TimeHeldMs()
+        );
+    } else {
+        // Standard switch processing for all other effect modules
+        for (int i = 0; i < hardware.GetSwitchCount(); i++) {
+            bool switchPressed = hardware.switches[i].RisingEdge();
 
-        if (switchPressed && i == hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Alternate)) {
-            activeEffect->AlternateFootswitchPressed();
-        }
-
-        bool switchReleased = hardware.switches[i].FallingEdge();
-        if (switchReleased && i == hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Alternate)) {
-            alternateHeldFor1SecondTriggered = false;
-        }
-        if (effectOn && switchReleased && i == hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Alternate)) {
-            activeEffect->AlternateFootswitchReleased();
-        }
-
-        bool switchHeld = hardware.switches[i].TimeHeldMs() >= 1000.f;
-        if (effectOn && switchHeld && !alternateHeldFor1SecondTriggered &&
-            i == hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Alternate)) {
-            alternateHeldFor1SecondTriggered = true;
-            activeEffect->AlternateFootswitchHeldFor1Second();
-        }
-
-        if (switchEnabledCache[i] == true) {
-            switchEnabledSamplesTilIdle[i] -= size;
-
-            if (switchEnabledSamplesTilIdle[i] <= 0) {
-                switchEnabledCache[i] = false;
-
-                if (switchDoubleEnabledCache[i] != true) {
-                    // We can safely know this was only a single tap here.
-                }
-
-                switchDoubleEnabledCache[i] = false;
+            if (!ignoreBypassSwitchUntilNextActuation && !isCrossFading &&
+                i == hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Bypass) && switchPressed) {
+                effectOn = !effectOn;
             }
-        }
 
-        if (switchPressed) {
-            // Note that switch is pressed and reset the IdleTimer for detecting double presses
-            switchEnabledCache[i] = switchPressed;
+            if (switchPressed && i == hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Alternate)) {
+                activeEffect->AlternateFootswitchPressed();
+            }
 
-            if (switchEnabledSamplesTilIdle[i] > 0) {
-                switchDoubleEnabledCache[i] = true;
+            bool switchReleased = hardware.switches[i].FallingEdge();
+            if (switchReleased && i == hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Alternate)) {
+                alternateHeldFor1SecondTriggered = false;
+            }
+            if (effectOn && switchReleased && i == hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Alternate)) {
+                activeEffect->AlternateFootswitchReleased();
+            }
 
-                // Register as Tap Tempo if Switch ID matched preferred mapping for TapTempo
-                if (activeEffect->AlternateFootswitchForTempo() &&
-                    i == hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Alternate)) {
-                    needToChangeTempo = true;
-                    float timeBetweenPresses =
-                        hardware.GetTimeForNumberOfSamples(switchEnabledIdleTimeInSamples - switchEnabledSamplesTilIdle[i]);
-                    globalTempoBPM = s_to_tempo(timeBetweenPresses);
+            bool switchHeld = hardware.switches[i].TimeHeldMs() >= 1000.f;
+            if (effectOn && switchHeld && !alternateHeldFor1SecondTriggered &&
+                i == hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Alternate)) {
+                alternateHeldFor1SecondTriggered = true;
+                activeEffect->AlternateFootswitchHeldFor1Second();
+            }
+
+            if (switchEnabledCache[i] == true) {
+                switchEnabledSamplesTilIdle[i] -= size;
+
+                if (switchEnabledSamplesTilIdle[i] <= 0) {
+                    switchEnabledCache[i] = false;
+                    switchDoubleEnabledCache[i] = false;
                 }
             }
 
-            switchEnabledSamplesTilIdle[i] = switchEnabledIdleTimeInSamples;
+            if (switchPressed) {
+                switchEnabledCache[i] = switchPressed;
+
+                if (switchEnabledSamplesTilIdle[i] > 0) {
+                    switchDoubleEnabledCache[i] = true;
+
+                    if (activeEffect->AlternateFootswitchForTempo() &&
+                        i == hardware.GetPreferredSwitchIDForSpecialFunctionType(SpecialFunctionType::Alternate)) {
+                        needToChangeTempo = true;
+                        float timeBetweenPresses =
+                            hardware.GetTimeForNumberOfSamples(switchEnabledIdleTimeInSamples - switchEnabledSamplesTilIdle[i]);
+                        globalTempoBPM = s_to_tempo(timeBetweenPresses);
+                    }
+                }
+
+                switchEnabledSamplesTilIdle[i] = switchEnabledIdleTimeInSamples;
+            }
         }
     }
 
@@ -449,8 +434,7 @@ static void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer
         float effectOutputLeft = inputLeft;
         float effectOutputRight = inputRight;
 
-        bool isTapeDeck = (activeEffect != nullptr && std::strcmp(activeEffect->GetName(), "Tape Deck") == 0);
-        bool subModuleActive = isTapeDeck && static_cast<TapeDeckModule *>(activeEffect)->IsEitherModuleEnabled();
+        bool subModuleActive = (tapeDeck != nullptr) && tapeDeck->IsEitherModuleEnabled();
 
         // Only calculate the active effect when it's needed
         if (activeEffect != nullptr && (effectOn || isCrossFading || subModuleActive)) {
@@ -467,7 +451,7 @@ static void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer
             led2Brightness = activeEffect->GetBrightnessForLED(1);
         }
 
-        if (isTapeDeck) {
+        if (isTapeDeckActive) {
             // TapeDeckModule handles its own 15ms click-free crossfades internally
             out[0][i] = effectOutputLeft;
             out[1][i] = effectOutputRight;
@@ -477,10 +461,14 @@ static void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer
         }
     }
 
-    // Override LEDs if we are saving the current settings
-    if (guitarPedalUI.IsShowingSavingSettingsScreen()) {
-        led1Brightness = 1.0f;
-        led2Brightness = 1.0f;
+// Override LEDs briefly (500ms) when settings are saved to QSPI flash
+    if (saveLedConfirmStartMs > 0) {
+        if ((System::GetNow() - saveLedConfirmStartMs) < 500) {
+            led1Brightness = 1.0f;
+            led2Brightness = 1.0f;
+        } else {
+            saveLedConfirmStartMs = 0;
+        }
     }
 
     // Handle LEDs
@@ -808,15 +796,16 @@ int main(void) {
             }
         }
 
-        // Throttle persitant storage saves to once every 2 seconds:
-        if (System::GetNow() - last_save_time >= 2000) {
-            if (needToSaveSettingsForActiveEffect) {
-                uint16_t tempPreset = activeEffect->GetCurrentPreset();
-                SaveEffectSettingsToPersitantStorageForEffectID(activeEffectID, tempPreset);
+// Throttle persistent storage saves to once every 2 seconds (and only when requested):
+        if (needToSaveSettingsForActiveEffect && (System::GetNow() - last_save_time >= 2000)) {
+            uint16_t tempPreset = activeEffect->GetCurrentPreset();
+            SaveEffectSettingsToPersitantStorageForEffectID(activeEffectID, tempPreset);
+            storage.Save();
+            if (hardware.SupportsDisplay()) {
                 guitarPedalUI.ShowSavingSettingsScreen();
             }
-            storage.Save();
-            last_save_time = System::GetNow();
+            saveLedConfirmStartMs = System::GetNow();
+            last_save_time = saveLedConfirmStartMs;
             needToSaveSettingsForActiveEffect = false;
         }
     }
