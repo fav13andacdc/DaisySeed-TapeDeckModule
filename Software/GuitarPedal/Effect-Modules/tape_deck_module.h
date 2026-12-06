@@ -2,11 +2,11 @@
 #ifndef TAPE_DECK_MODULE_H
 #define TAPE_DECK_MODULE_H
 
+#include "../Util/tape_modulator.h"
 #include "base_effect_module.h"
 #include "daisysp.h"
-#include "../Util/tape_modulator.h"
-#include <stdint.h>
 #include <cmath>
+#include <stdint.h>
 
 using namespace daisysp;
 
@@ -29,11 +29,7 @@ class TapeDeckModule : public BaseEffectModule {
         PARAM_COUNT
     };
 
-    enum class TapeStopMode {
-        Bypass = 0,
-        Stop,
-        Start
-    };
+    enum class TapeStopMode { Bypass = 0, Stop, Start };
 
     TapeDeckModule();
     ~TapeDeckModule();
@@ -50,14 +46,13 @@ class TapeDeckModule : public BaseEffectModule {
     bool IsDelayMode() const { return GetParameterAsBinnedValue(DELAY_MODE) == 2; }
     bool IsVintageSpeed() const { return GetParameterAsBinnedValue(TAPE_SPEED) == 2; }
     bool IsEitherModuleEnabled() const {
-        return m_satEnabled || m_dtEnabled || m_satMix > 0.0f || m_dtMix > 0.0f ||
-               m_tsCurrent.mode != TapeStopMode::Bypass ||
+        return m_satEnabled || m_dtEnabled || m_satMix > 0.0f || m_dtMix > 0.0f || m_tsCurrent.mode != TapeStopMode::Bypass ||
                m_tsCurrent.counter <= m_tsCurrent.crossfadeLength;
     }
-    void ProcessDualFootswitches(bool fs1Pressed, bool fs1Rising, bool fs1Falling, float fs1HeldMs,
-                                 bool fs2Pressed, bool fs2Rising, bool fs2Falling, float fs2HeldMs);
+    void ProcessDualFootswitches(bool fs1Pressed, bool fs1Rising, bool fs1Falling, float fs1HeldMs, bool fs2Pressed, bool fs2Rising,
+                                 bool fs2Falling, float fs2HeldMs);
 
-   private:
+  private:
     bool m_dtEnabled = false;
     bool m_satEnabled = false;
     float m_satMix = 0.0f;
@@ -73,7 +68,7 @@ class TapeDeckModule : public BaseEffectModule {
     float m_autoFlangeMix = 0.0f;
     float m_autoFlangePhase = 0.0f;
 
-// Momentary Master Tape Stop state (FS1 Hold in Tape Deck Mode, ported from cgo::dsp::TapeStop)
+    // Momentary Master Tape Stop state (FS1 Hold in Tape Deck Mode, ported from cgo::dsp::TapeStop)
     struct TapeStopVoice {
         TapeStopMode mode = TapeStopMode::Bypass;
         int counter = 0;

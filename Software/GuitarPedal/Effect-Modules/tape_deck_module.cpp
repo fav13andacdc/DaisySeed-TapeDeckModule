@@ -215,7 +215,8 @@ void TapeDeckModule::InitOversamplingFilter(float os_sample_rate) {
 
 void TapeDeckModule::UpdatePlayheadFilters() {
     float sampleRate = GetSampleRate();
-    if (sampleRate <= 0.0f) sampleRate = 48000.0f;
+    if (sampleRate <= 0.0f)
+        sampleRate = 48000.0f;
 
     bool vintage75Ips = IsVintageSpeed();
 
@@ -230,14 +231,14 @@ void TapeDeckModule::UpdatePlayheadFilters() {
 
 void TapeDeckModule::UpdateToneFilterCoefficients() {
     float sampleRate = GetSampleRate();
-    if (sampleRate <= 0.0f) sampleRate = 48000.0f;
+    if (sampleRate <= 0.0f)
+        sampleRate = 48000.0f;
 
     float cutoffFreq = 1200.0f;
     m_toneAlpha = 1.0f - std::exp(-2.0f * 3.14159265f * cutoffFreq / sampleRate);
 
-    float gainDb = (m_toneVal < 0.5f)
-        ? ((m_toneVal - 0.5f) * 24.0f)   // -12 dB at 0.0, 0 dB at 0.5
-        : ((m_toneVal - 0.5f) * 28.0f);  // 0 dB at 0.5, +14 dB at 1.0
+    float gainDb = (m_toneVal < 0.5f) ? ((m_toneVal - 0.5f) * 24.0f)  // -12 dB at 0.0, 0 dB at 0.5
+                                      : ((m_toneVal - 0.5f) * 28.0f); // 0 dB at 0.5, +14 dB at 1.0
 
     m_toneHighGain = std::pow(10.0f, gainDb / 20.0f);
 }
@@ -280,12 +281,10 @@ void TapeDeckModule::SetEnabled(bool isEnabled) {
     m_dtEnabled = isEnabled;
 }
 
-void TapeDeckModule::AlternateFootswitchPressed() {
-    m_satEnabled = !m_satEnabled;
-}
+void TapeDeckModule::AlternateFootswitchPressed() { m_satEnabled = !m_satEnabled; }
 
-void TapeDeckModule::ProcessDualFootswitches(bool fs1Pressed, bool fs1Rising, bool fs1Falling, float fs1HeldMs,
-                                             bool fs2Pressed, bool fs2Rising, bool fs2Falling, float fs2HeldMs) {
+void TapeDeckModule::ProcessDualFootswitches(bool fs1Pressed, bool fs1Rising, bool fs1Falling, float fs1HeldMs, bool fs2Pressed,
+                                             bool fs2Rising, bool fs2Falling, float fs2HeldMs) {
     // --- STANDARD TAPE DECK MODE (TS4 Down) ---
     if (!IsDelayMode()) {
         m_fs1HoldDisableHandled = false;
@@ -407,19 +406,21 @@ inline float TapeDeckModule::SanitizeSample(float x) {
     if ((bits & 0x7F800000u) == 0x7F800000u) {
         return 0.0f;
     }
-    if (x > 4.0f) return 4.0f;
-    if (x < -4.0f) return -4.0f;
+    if (x > 4.0f)
+        return 4.0f;
+    if (x < -4.0f)
+        return -4.0f;
     return x;
 }
 
-inline float TapeDeckModule::FastTanh(float x) {
-    return tanhf(x);
-}
+inline float TapeDeckModule::FastTanh(float x) { return tanhf(x); }
 
 inline float TapeDeckModule::LangevinNormalized(float x) {
     float u = 3.0f * x;
-    if (u > 60.0f) u = 60.0f;
-    if (u < -60.0f) u = -60.0f;
+    if (u > 60.0f)
+        u = 60.0f;
+    if (u < -60.0f)
+        u = -60.0f;
 
     float absU = std::abs(u);
     if (absU < 0.15f) {
@@ -440,16 +441,18 @@ float TapeDeckModule::StepTapeMagnetization(float in, float drive, float asymBia
 }
 
 float TapeDeckModule::ReadHermite4(const daisysp::DelayLine<float, 48000> &dl, float delaySamples) {
-    if (delaySamples < 2.0f) delaySamples = 2.0f;
-    if (delaySamples > 47996.0f) delaySamples = 47996.0f;
+    if (delaySamples < 2.0f)
+        delaySamples = 2.0f;
+    if (delaySamples > 47996.0f)
+        delaySamples = 47996.0f;
 
     int idx = static_cast<int>(delaySamples);
     float frac = delaySamples - static_cast<float>(idx);
 
     float xm1 = dl.Read(idx - 1);
-    float x0  = dl.Read(idx);
-    float x1  = dl.Read(idx + 1);
-    float x2  = dl.Read(idx + 2);
+    float x0 = dl.Read(idx);
+    float x1 = dl.Read(idx + 1);
+    float x2 = dl.Read(idx + 2);
 
     float c = (x1 - xm1) * 0.5f;
     float v = x0 - x1;
@@ -483,7 +486,8 @@ void TapeDeckModule::SetTapeStopMode(TapeStopMode nextMode) {
 
 float TapeDeckModule::ProcessTapeStopVoice(float dryIn, TapeStopVoice &v) {
     if (v.mode == TapeStopMode::Bypass) {
-        if (v.counter < v.length) ++v.counter;
+        if (v.counter < v.length)
+            ++v.counter;
         return dryIn;
     }
 
@@ -527,7 +531,8 @@ void TapeDeckModule::ProcessMono(float in) {
     float signal = SanitizeSample(in);
 
     float sampleRate = GetSampleRate();
-    if (sampleRate <= 0.0f) sampleRate = 48000.0f;
+    if (sampleRate <= 0.0f)
+        sampleRate = 48000.0f;
     bool vintage75Ips = IsVintageSpeed();
     bool delayMode = IsDelayMode();
 
@@ -541,9 +546,7 @@ void TapeDeckModule::ProcessMono(float in) {
 
     // Smoothly ramp Auto-Flange virtual engineer envelope (~220ms engage, ~320ms release)
     float flangeTarget = (!delayMode && m_autoFlangeHeld) ? 1.0f : 0.0f;
-    float flangeRate = (flangeTarget > m_autoFlangeMix)
-        ? (1.0f / (0.22f * sampleRate))
-        : (1.0f / (0.32f * sampleRate));
+    float flangeRate = (flangeTarget > m_autoFlangeMix) ? (1.0f / (0.22f * sampleRate)) : (1.0f / (0.32f * sampleRate));
     if (m_autoFlangeMix < flangeTarget) {
         m_autoFlangeMix = std::min(flangeTarget, m_autoFlangeMix + flangeRate);
     } else if (m_autoFlangeMix > flangeTarget) {
@@ -554,9 +557,8 @@ void TapeDeckModule::ProcessMono(float in) {
     float wobbleKnob = GetParameterAsFloat(WOBBLE);
     float speedScale = vintage75Ips ? 1.45f : 1.0f;
 
-    float sweepDepthMs = delayMode
-        ? ((0.3f + (powf(wobbleKnob, 2.0f) * 6.0f)) * speedScale)
-        : ((1.5f + (powf(wobbleKnob, 2.0f) * 10.0f)) * speedScale);
+    float sweepDepthMs =
+        delayMode ? ((0.3f + (powf(wobbleKnob, 2.0f) * 6.0f)) * speedScale) : ((1.5f + (powf(wobbleKnob, 2.0f) * 10.0f)) * speedScale);
 
     float wowRate = (0.5f + (wobbleKnob * 2.0f)) * (vintage75Ips ? 0.75f : 1.0f);
     float flutterRate = (2.0f + (wobbleKnob * 5.0f)) * (vintage75Ips ? 0.75f : 1.0f);
@@ -653,11 +655,9 @@ void TapeDeckModule::ProcessMono(float in) {
             targetDelayMs = 3.0f * powf(500.0f / 3.0f, t);
         }
     } else {
-        float baseMs = m_useTapTempo
-            ? m_tapDelayMs
-            : (50.0f * powf(1000.0f / 50.0f, m_delayTimeVal));
+        float baseMs = m_useTapTempo ? m_tapDelayMs : (50.0f * powf(1000.0f / 50.0f, m_delayTimeVal));
 
-    // Pot 1 Subdivision: Quarter (1.0), Dotted 8th (0.75), Triplet (0.6667), 8th (0.5)
+        // Pot 1 Subdivision: Quarter (1.0), Dotted 8th (0.75), Triplet (0.6667), 8th (0.5)
         float divMult = 1.0f;
         if (m_delayDivVal >= 0.25f && m_delayDivVal < 0.50f) {
             divMult = 0.75f;
@@ -676,14 +676,15 @@ void TapeDeckModule::ProcessMono(float in) {
         }
     }
 
-    float baseLagSamples = delayMode
-        ? (targetDelayMs * (sampleRate / 1000.0f))
-        : (refSamples + (targetDelayMs * (sampleRate / 1000.0f)));
+    float baseLagSamples =
+        delayMode ? (targetDelayMs * (sampleRate / 1000.0f)) : (refSamples + (targetDelayMs * (sampleRate / 1000.0f)));
     float sweepSamples = sweepDepthMs * (sampleRate / 1000.0f);
 
     float modulatedLagSamples = baseLagSamples + (speedVariation * sweepSamples);
-    if (modulatedLagSamples < 1.0f) modulatedLagSamples = 1.0f;
-    if (modulatedLagSamples > 47999.0f) modulatedLagSamples = 47999.0f;
+    if (modulatedLagSamples < 1.0f)
+        modulatedLagSamples = 1.0f;
+    if (modulatedLagSamples > 47999.0f)
+        modulatedLagSamples = 47999.0f;
 
     if (modeJustChanged) {
         m_currentLagSamples = modulatedLagSamples;
@@ -731,9 +732,7 @@ void TapeDeckModule::ProcessMono(float in) {
             m_noiseSeed = m_noiseSeed * 1664525u + 1013904223u;
             float rand01 = (m_noiseSeed >> 8) * 5.96046448e-8f;
             float wearIntensity = (wear - 0.35f) / 0.65f;
-            float targetDropout = (rand01 < (0.0008f * wearIntensity))
-                ? (1.0f - (0.35f * wearIntensity))
-                : 1.0f;
+            float targetDropout = (rand01 < (0.0008f * wearIntensity)) ? (1.0f - (0.35f * wearIntensity)) : 1.0f;
             float envRate = (targetDropout < m_fbDropoutEnv) ? 0.02f : 0.0015f;
             m_fbDropoutEnv += envRate * (targetDropout - m_fbDropoutEnv);
             wornSample *= m_fbDropoutEnv;
@@ -796,7 +795,7 @@ void TapeDeckModule::ProcessMono(float in) {
         signal = preDtSignal + (m_dtMix * (wetDt - preDtSignal));
     }
 
-// --- 3. MOMENTARY MASTER TAPE STOP (cgo::dsp::TapeStop State Machine) ---
+    // --- 3. MOMENTARY MASTER TAPE STOP (cgo::dsp::TapeStop State Machine) ---
     dt_refDeckR.Write(SanitizeSample(signal));
 
     if (m_tsCurrent.mode != TapeStopMode::Bypass || m_tsCurrent.counter <= m_tsCurrent.crossfadeLength) {
@@ -813,8 +812,7 @@ void TapeDeckModule::ProcessMono(float in) {
         }
 
         // Auto-bypass cleanly into live audio once spin-up reaches full 1.0x speed
-        if (m_tsCurrent.mode == TapeStopMode::Start &&
-            (m_tsCurrent.length - m_tsCurrent.counter) <= (m_tsCrossfadeSamples / 2)) {
+        if (m_tsCurrent.mode == TapeStopMode::Start && (m_tsCurrent.length - m_tsCurrent.counter) <= (m_tsCrossfadeSamples / 2)) {
             SetTapeStopMode(TapeStopMode::Bypass);
         }
     }
@@ -851,9 +849,7 @@ void TapeDeckModule::ProcessMono(float in) {
     m_audioRight = signal;
 }
 
-void TapeDeckModule::ProcessStereo(float inL, float inR) {
-    ProcessMono(inL);
-}
+void TapeDeckModule::ProcessStereo(float inL, float inR) { ProcessMono(inL); }
 
 float TapeDeckModule::GetBrightnessForLED(int led_id) const {
     if (led_id == 0) {
